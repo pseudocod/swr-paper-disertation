@@ -1,0 +1,164 @@
+Building images...
+ Image bench-fastapi-api Building 
+ Image bench-spring-api Building 
+ Image bench-go-api Building 
+ Image bench-go-api Built 
+ Image bench-spring-api Built 
+ Image bench-fastapi-api Built 
+=== go-api ===
+  startup 0.22s, idle memory 2.875MiB, image 4 MB
+  json: warm-up 20s
+    c=16 rep=1: 234032 req/s
+    c=16 rep=2: 239978 req/s
+    c=16 rep=3: 234720 req/s
+    c=64 rep=1: 239741 req/s
+    c=64 rep=2: 238065 req/s
+    c=64 rep=3: 232294 req/s
+    c=256 rep=1: 222501 req/s
+    c=256 rep=2: 216968 req/s
+    c=256 rep=3: 221141 req/s
+  payload: warm-up 20s
+    c=16 rep=1: 37966 req/s
+    c=16 rep=2: 37841 req/s
+    c=16 rep=3: 38051 req/s
+    c=64 rep=1: 36246 req/s
+    c=64 rep=2: 36472 req/s
+    c=64 rep=3: 36830 req/s
+    c=256 rep=1: 35505 req/s
+    c=256 rep=2: 36389 req/s
+    c=256 rep=3: 36245 req/s
+  cpu: warm-up 20s
+    c=16 rep=1: 23435 req/s
+    c=16 rep=2: 23347 req/s
+    c=16 rep=3: 23386 req/s
+    c=64 rep=1: 23564 req/s
+    c=64 rep=2: 23391 req/s
+    c=64 rep=3: 23240 req/s
+    c=256 rep=1: 23337 req/s
+    c=256 rep=2: 23292 req/s
+    c=256 rep=3: 23325 req/s
+  db-read: warm-up 20s
+    c=16 rep=1: 71694 req/s
+    c=16 rep=2: 70537 req/s
+    c=16 rep=3: 70174 req/s
+    c=64 rep=1: 69998 req/s
+    c=64 rep=2: 67360 req/s
+    c=64 rep=3: 67804 req/s
+    c=256 rep=1: 65547 req/s
+    c=256 rep=2: 64185 req/s
+    c=256 rep=3: 61375 req/s
+  db-write: warm-up 20s
+    c=16 rep=1: 30461 req/s
+    c=16 rep=2: 30436 req/s
+    c=16 rep=3: 30070 req/s
+    c=64 rep=1: 31788 req/s
+    c=64 rep=2: 32417 req/s
+    c=64 rep=3: 31298 req/s
+    c=256 rep=1: 32186 req/s
+    c=256 rep=2: 32121 req/s
+    c=256 rep=3: 30805 req/s
+=== fastapi-api ===
+  startup 0.6s, idle memory 90.17MiB, image 60 MB
+  json: warm-up 20s
+    c=16 rep=1: 55255 req/s
+    c=16 rep=2: 54776 req/s
+    c=16 rep=3: 55764 req/s
+    c=64 rep=1: 57051 req/s
+    c=64 rep=2: 56442 req/s
+    c=64 rep=3: 55346 req/s
+    c=256 rep=1: 53518 req/s
+    c=256 rep=2: 52826 req/s
+    c=256 rep=3: 52926 req/s
+  payload: warm-up 20s
+    c=16 rep=1: 23299 req/s
+    c=16 rep=2: 23534 req/s
+    c=16 rep=3: 22819 req/s
+    c=64 rep=1: 23105 req/s
+    c=64 rep=2: 23094 req/s
+    c=64 rep=3: 23135 req/s
+    c=256 rep=1: 22914 req/s
+    c=256 rep=2: 23229 req/s
+    c=256 rep=3: 22978 req/s
+  cpu: warm-up 20s
+    c=16 rep=1: 539 req/s
+    c=16 rep=2: 524 req/s
+    c=16 rep=3: 540 req/s
+    c=64 rep=1: 551 req/s
+    c=64 rep=2: 552 req/s
+    c=64 rep=3: 545 req/s
+    c=256 rep=1: 573 req/s
+    c=256 rep=2: 567 req/s
+    c=256 rep=3: 566 req/s
+  db-read: warm-up 20s
+    c=16 rep=1: 20095 req/s
+    c=16 rep=2: 19489 req/s
+    c=16 rep=3: 19439 req/s
+    c=64 rep=1: 19932 req/s
+    c=64 rep=2: 19984 req/s
+    c=64 rep=3: 19908 req/s
+    c=256 rep=1: 19091 req/s
+    c=256 rep=2: 18503 req/s
+    c=256 rep=3: 18445 req/s
+  db-write: warm-up 20s
+    c=16 rep=1: 13338 req/s
+    c=16 rep=2: 14137 req/s
+    c=16 rep=3: 14029 req/s
+    c=64 rep=1: 14821 req/s
+    c=64 rep=2: 14796 req/s
+    c=64 rep=3: 14460 req/s
+    c=256 rep=1: 14177 req/s
+    c=256 rep=2: 13413 req/s
+    c=256 rep=3: 13034 req/s
+=== spring-api ===
+  startup 1.23s, idle memory 148.3MiB, image 128 MB
+  json: warm-up 20s
+    c=16 rep=1: 55127 req/s
+    c=16 rep=2: 58959 req/s
+    c=16 rep=3: 60274 req/s
+    c=64 rep=1: 74558 req/s
+    c=64 rep=2: 72499 req/s
+    c=64 rep=3: 73875 req/s
+    c=256 rep=1: 76151 req/s
+    c=256 rep=2: 76939 req/s
+    c=256 rep=3: 71231 req/s
+  payload: warm-up 20s
+    c=16 rep=1: 23211 req/s
+    c=16 rep=2: 24065 req/s
+    c=16 rep=3: 24339 req/s
+    c=64 rep=1: 16686 req/s
+    c=64 rep=2: 15519 req/s
+    c=64 rep=3: 14703 req/s
+    c=256 rep=1: 15803 req/s
+    c=256 rep=2: 14869 req/s
+    c=256 rep=3: 15922 req/s
+  cpu: warm-up 20s
+    c=16 rep=1: 15788 req/s
+    c=16 rep=2: 16985 req/s
+    c=16 rep=3: 16701 req/s
+    c=64 rep=1: 16967 req/s
+    c=64 rep=2: 16528 req/s
+    c=64 rep=3: 10960 req/s
+    c=256 rep=1: 11147 req/s
+    c=256 rep=2: 16024 req/s
+    c=256 rep=3: 16975 req/s
+  db-read: warm-up 20s
+    c=16 rep=1: 25649 req/s
+    c=16 rep=2: 26265 req/s
+    c=16 rep=3: 41477 req/s
+    c=64 rep=1: 35917 req/s
+    c=64 rep=2: 35629 req/s
+    c=64 rep=3: 36635 req/s
+    c=256 rep=1: 25947 req/s
+    c=256 rep=2: 27046 req/s
+    c=256 rep=3: 23870 req/s
+  db-write: warm-up 20s
+    c=16 rep=1: 28726 req/s
+    c=16 rep=2: 28375 req/s
+    c=16 rep=3: 27439 req/s
+    c=64 rep=1: 28814 req/s
+    c=64 rep=2: 27426 req/s
+    c=64 rep=3: 27791 req/s
+    c=256 rep=1: 23947 req/s
+    c=256 rep=2: 22260 req/s
+    c=256 rep=3: 24095 req/s
+Done. Results in results/full

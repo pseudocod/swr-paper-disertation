@@ -1,0 +1,56 @@
+name: bench
+
+# Every API gets the same limits: 2 CPU cores, 1 GB RAM, 20 database connections.
+# Only one API runs during a test (run.sh starts and stops them one at a time).
+x-api: &api
+  cpus: 2
+  mem_limit: 1g
+  depends_on:
+    postgres:
+      condition: service_healthy
+  environment: &api-env
+    DB_USER: bench
+    DB_PASSWORD: bench
+
+services:
+  postgres:
+    image: postgres:17
+    cpus: 2
+    mem_limit: 2g
+    environment:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: bench
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_connections=100"]
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bench -d bench"]
+      interval: 2s
+      retries: 30
+
+  go-api:
+    <<: *api
+    build: ./go-api
+    ports: ["8081:8080"]
+    environment:
+      <<: *api-env
+      DATABASE_URL: postgres://bench:bench@postgres:5432/bench
+      GOMAXPROCS: "2"   # match the 2-core limit (Go 1.24 does not read container CPU limits)
+
+  fastapi-api:
+    <<: *api
+    build: ./fastapi-api
+    ports: ["8082:8080"]
+    environment:
+      <<: *api-env
+      DATABASE_URL: postgres://bench:bench@postgres:5432/bench
+      POOL_SIZE: "10"   # per worker; 2 workers = 20 connections
+
+  spring-api:
+    <<: *api
+    build: ./spring-api
+    ports: ["8083:8080"]
+    environment:
+      <<: *api-env
+      DATABASE_URL: jdbc:postgresql://postgres:5432/bench

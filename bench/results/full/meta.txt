@@ -1,0 +1,4 @@
+date: 2026-12-02T12:45:31Z
+host: Apple M4, 10 cores
+docker: 29.5.3
+duration: 20s  warmup: 20s  reps: 3  concurrency: 16 64 256  loadgen_cpus: 4

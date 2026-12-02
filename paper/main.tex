@@ -1,0 +1,302 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{Where Does the Bottleneck Move? A Comparative Performance Study of Go, FastAPI and Spring Boot}
+
+\author{\IEEEauthorblockN{Vlad-Andrei Mocan}
+\IEEEauthorblockA{Master in Software Engineering, Year II\\
+Politehnica University of Timi\c{s}oara, Romania}}
+
+\maketitle
+
+\begin{abstract}
+Backend teams usually choose a web framework for its ecosystem and then assume its
+performance will be ``good enough''. This paper measures how much the choice actually matters
+and when. We implement the same REST API in Go (\texttt{net/http}), Python (FastAPI) and
+Java (Spring Boot with virtual threads). The three use different concurrency models:
+goroutines, an asyncio event loop with worker processes, and JVM virtual threads. Each
+implementation runs under identical container limits (2 CPU cores, 1~GB RAM, 20 database
+connections). We load test five endpoint types, from a trivial JSON response to
+database writes, at three concurrency levels. For framework overhead and database reads, Go
+delivers 2.0--4.2$\times$ the throughput of the others. For CPU-bound code, FastAPI is
+41$\times$ slower than Go while Spring Boot stays within 1.4$\times$. When serialization is done
+by native libraries the gap narrows to 1.6$\times$, and for database writes Spring Boot comes within
+1.1$\times$ of Go.
+The database becomes the bottleneck only for writes, and only for stacks efficient enough
+to reach it: Go saturates it using two-thirds of its CPU budget, while FastAPI is still
+limited by its own CPU. Go also starts 5$\times$ faster and uses 10--50$\times$ less memory than Spring Boot.
+\end{abstract}
+
+\begin{IEEEkeywords}
+web frameworks, performance evaluation, concurrency, Go, FastAPI, Spring Boot, virtual threads
+\end{IEEEkeywords}
+
+% ---------------------------------------------------------------------------
+\section{Introduction}
+
+Choosing a backend framework is one of the earliest and most persistent decisions in a
+software project. In practice it is driven mostly by team experience and ecosystem: Python
+dominates machine-learning services, Java and Spring dominate enterprise systems, and Go is
+common in cloud infrastructure. Performance arguments are frequently made from public
+leaderboards such as the TechEmpower benchmarks~\cite{techempower}. Those use heavily
+tuned, often unidiomatic code, and report only peak throughput.
+
+Industry demonstrations show that, at high load, the limiting resource changes depending on
+what a request does. In a public experiment that scaled a Node.js service towards
+one million requests per second, the bottleneck moved from the framework, to the network card, to
+the database and finally to the language runtime~\cite{cododev1m}. This suggests a more useful question
+than ``which framework is fastest?'': \emph{for which kinds of work does the framework choice
+matter, and when does another component dominate?}
+
+This paper answers that question for three widely used stacks with three different concurrency
+models. The research questions are:
+\begin{itemize}
+  \item \textbf{RQ1:} How do throughput and tail latency differ between Go, FastAPI and Spring
+        Boot for CPU-bound, serialization-bound and database-bound endpoints?
+  \item \textbf{RQ2:} For which endpoint types does the database, rather than the framework,
+        become the bottleneck?
+  \item \textbf{RQ3:} What do the stacks cost in resources (CPU efficiency, memory,
+        startup time)?
+\end{itemize}
+
+The contributions are an open, reproducible benchmark harness with identical implementations
+and resource limits, and an analysis of where the bottleneck lies for each type of work.
+
+% ---------------------------------------------------------------------------
+\section{Background and Related Work}
+
+\textbf{Concurrency models.} The debate between event-driven and thread-based servers is
+long-standing. Ousterhout argued that threads are hard to program correctly~\cite{ousterhout1996threads},
+and the C10K problem~\cite{kegel1999c10k} and SEDA~\cite{welsh2001seda} pushed servers
+towards events. Von Behren et al.\ countered that threads can match events if they are cheap
+enough~\cite{behren2003events}. The three stacks studied here represent the modern outcomes
+of that debate:
+\begin{itemize}
+  \item \textbf{Go} multiplexes lightweight \emph{goroutines} over OS threads with an M:N
+        scheduler~\cite{donovan2015go}. Code is written in a blocking style but scheduled
+        like an event system, and compiled to native code.
+  \item \textbf{FastAPI} runs on an \emph{asyncio} event loop (Uvicorn with uvloop)~\cite{fastapi}.
+        CPython's Global Interpreter Lock (GIL) lets only one thread execute Python code
+        at a time~\cite{pep703}, so parallelism requires multiple worker processes.
+  \item \textbf{Spring Boot}~\cite{springboot} traditionally serves each request on a pooled
+        OS thread. Since Java~21, \emph{virtual threads}~\cite{jep444} give the JVM an M:N
+        model close to Go's while keeping the blocking programming style.
+\end{itemize}
+
+\textbf{Benchmarking.} TechEmpower~\cite{techempower} compares hundreds of frameworks but
+optimizes each one aggressively and reports peak numbers. Pereira et al.\ compare languages on
+time, memory and energy using algorithmic benchmarks~\cite{pereira2017energy}, not
+web workloads. Tene showed that averages hide the latency users actually
+experience, and that tail percentiles must be reported~\cite{tene2015latency}. This study complements that
+work: it uses idiomatic, production-style code in each stack, applies equal resource limits,
+reports tail latency, and explains each result in terms of the bottleneck.
+
+% ---------------------------------------------------------------------------
+\section{Methodology}
+
+\subsection{Implementations}
+Each API exposes the same five endpoints with the same response bodies (Table~\ref{tab:impl}).
+Every stack uses its recommended production setup. Go uses the standard library
+\texttt{net/http} server and a \texttt{pgx} pool. FastAPI runs on Uvicorn with uvloop and httptools,
+serializes with \texttt{orjson} and accesses the database through \texttt{asyncpg}, with one worker process per core. Spring
+Boot~3.4 runs Spring MVC on Tomcat with virtual threads enabled, Jackson serialization and
+JdbcTemplate with a HikariCP pool. Request logging is disabled in all three.
+
+\begin{table}[t]
+\caption{Implementations under test}
+\label{tab:impl}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+ & \textbf{Go} & \textbf{FastAPI} & \textbf{Spring Boot} \\
+\midrule
+Runtime      & Go 1.24        & Python 3.12        & Java 21 \\
+Framework    & net/http       & FastAPI 0.115      & Boot 3.4 (MVC) \\
+Server       & net/http       & Uvicorn, 2 workers & Tomcat \\
+Concurrency  & goroutines     & asyncio + procs.   & virtual threads \\
+JSON         & encoding/json  & orjson             & Jackson \\
+DB driver    & pgx            & asyncpg            & JDBC + Hikari \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Endpoints}
+The endpoints isolate different kinds of work:
+\begin{itemize}
+  \item \texttt{GET /json}: returns \texttt{\{"message":"hello"\}}. Measures pure framework overhead.
+  \item \texttt{GET /payload}: builds and serializes a 100-object list ($\approx$25~KB). Measures serialization.
+  \item \texttt{GET /cpu}: counts primes below 10{,}000 by trial division. Measures CPU-bound work in the language itself.
+  \item \texttt{GET /db/read}: selects one random row by primary key from a 100{,}000-row PostgreSQL table.
+  \item \texttt{POST /db/write}: inserts one row and returns its id.
+\end{itemize}
+
+\subsection{Environment and procedure}
+All components run as Docker containers on one host, an Apple M4 machine (10 cores,
+16~GB RAM) with Docker~29.5 given 10 cores and 8~GB. Each API container is
+limited to 2 CPU cores and 1~GB of memory and uses at most 20 database connections.
+PostgreSQL~17 has 2 cores and 2~GB, and the load generator \texttt{oha}~\cite{oha} has 4 cores. Only one API runs at
+a time, and the database is recreated before each API's run. Each endpoint gets a 20~s warm-up, which
+matters for the JVM's just-in-time compiler. It is then tested at 16, 64 and 256 concurrent connections, three
+times for 20~s each. We report the mean throughput (requests per second, RPS), the p50 and p99
+latency, the API container's CPU and memory usage, and the startup time and idle memory.
+All code and raw results are in the accompanying repository.
+
+% ---------------------------------------------------------------------------
+\section{Results}
+
+All 135 runs (3 stacks $\times$ 5 endpoints $\times$ 3 concurrency levels $\times$ 3 repetitions)
+completed with a 100\% success rate. Throughput varied by less than 5\% between repetitions
+(coefficient of variation) for Go and FastAPI. Spring Boot occasionally had a slow
+repetition (CV up to 29\%), consistent with JIT recompilation and garbage collection.
+Table~\ref{tab:peak} and Fig.~\ref{fig:tput} give the peak throughput of each stack;
+Fig.~\ref{fig:lat} shows how tail latency grows with load.
+
+\begin{table}[t]
+\caption{Peak throughput (req/s, best of 16/64/256 connections) and ratio of Go to each stack}
+\label{tab:peak}
+\centering
+\small
+\begin{tabular}{@{}lrrrcc@{}}
+\toprule
+\textbf{Endpoint} & \textbf{Go} & \textbf{FastAPI} & \textbf{Spring} & \textbf{Go/Fa.} & \textbf{Go/Sp.} \\
+\midrule
+/json      & 236{,}700 & 56{,}280 & 74{,}774 & 4.2$\times$  & 3.2$\times$ \\
+/payload   &  37{,}953 & 23{,}218 & 23{,}871 & 1.6$\times$  & 1.6$\times$ \\
+/cpu       &  23{,}398 &     569  & 16{,}491 & 41$\times$   & 1.4$\times$ \\
+/db/read   &  70{,}801 & 19{,}941 & 36{,}060 & 3.6$\times$  & 2.0$\times$ \\
+/db/write  &  31{,}834 & 14{,}692 & 28{,}180 & 2.2$\times$  & 1.1$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/throughput.pdf}
+\caption{Peak throughput per endpoint (logarithmic scale).}
+\label{fig:tput}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/latency.pdf}
+\caption{p99 latency as concurrency grows (both axes logarithmic).}
+\label{fig:lat}
+\end{figure}
+
+\textbf{Framework overhead (\texttt{/json}).} With almost no work per request, every stack
+uses its full 2-core budget, and the result reflects the cost of the HTTP stack alone. Go
+serves 237k req/s, 3.2$\times$ Spring Boot and 4.2$\times$ FastAPI. The two
+interpreted or JIT-compiled stacks also show steeper p99 growth: at 256 connections the p99 is 2.6~ms for Go, 9.7~ms
+for FastAPI and 15.5~ms for Spring Boot.
+
+\textbf{Serialization (\texttt{/payload}).} The gap shrinks to 1.6$\times$. FastAPI's
+\texttt{orjson} is written in Rust, so the Python interpreter only builds the objects and
+native code does the expensive encoding. FastAPI and Spring Boot are tied at low load. Spring Boot
+then loses 35\% of its throughput from 16 to 64 connections, which we attribute to
+allocation and garbage-collection pressure. We did not profile this further.
+
+\textbf{CPU-bound work (\texttt{/cpu}).} This endpoint separates compiled from interpreted
+code most clearly. Go and Spring Boot (JIT-compiled) differ by only 1.4$\times$, while
+FastAPI is 41$\times$ slower than Go. Its two worker processes are fully busy, and because of the GIL extra threads
+cannot add parallelism~\cite{pep703}. Latency is the most visible consequence:
+FastAPI's p99 reaches 2.1~s at 256 connections, compared with 22~ms for Go (Fig.~\ref{fig:lat}).
+
+\textbf{Database reads (\texttt{/db/read}).} A primary-key lookup is cheap for PostgreSQL. All
+three APIs still use their full CPU budget, so \emph{the API, not the database}, remains the
+bottleneck. The ranking therefore matches \texttt{/json}: Go is 2.0$\times$ Spring Boot and 3.6$\times$ FastAPI.
+
+\textbf{Database writes (\texttt{/db/write}).} This is the only endpoint where the bottleneck
+moves outside the API process. Go reaches about 32k req/s while using only 132\% of its 200\% CPU
+budget, so it is waiting on PostgreSQL (or the 20-connection pool), not on
+its own CPU. Spring Boot reaches 88\% of Go's throughput, close to the same ceiling.
+FastAPI, at 46\% of Go, is still CPU-bound and never reaches the database's limit.
+
+\begin{table}[t]
+\caption{Resource usage (CPU efficiency at 64 connections)}
+\label{tab:res}
+\centering
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+ & \textbf{Go} & \textbf{FastAPI} & \textbf{Spring} \\
+\midrule
+Startup time (s)               & 0.22  & 0.60  & 1.23 \\
+Idle memory (MiB)              & 3     & 90    & 148 \\
+Peak memory under load (MiB)   & 30    & 106   & 298 \\
+Image size, compressed (MB)    & 4     & 60    & 128 \\
+\texttt{/json} req/s per core     & 116k  & 27.6k & 36.1k \\
+\texttt{/db/write} req/s per core & 24.2k & 6.9k  & 13.1k \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Resource cost.} Table~\ref{tab:res} shows that Go is also the cheapest to run. It
+starts in 0.22~s, idles at 3~MiB and peaks at 30~MiB. Spring Boot needs 5.6$\times$ longer to
+start and up to 10$\times$ more memory under load. Per CPU core, Go serves 1.8$\times$ more
+database writes than Spring Boot and 3.5$\times$ more than FastAPI.
+
+% ---------------------------------------------------------------------------
+\section{Discussion}
+
+\textbf{RQ1: when the framework matters.} The framework matters most where the language
+itself does the work: request handling (\texttt{/json}), business logic (\texttt{/cpu}) and
+lightweight database access (\texttt{/db/read}). It matters least where native code or an
+external system does the work. Python's weakness is therefore specific to pure-Python
+computation, not a general one. FastAPI matches Spring Boot on serialization because
+\texttt{orjson} is native, but it falls 41$\times$ behind Go on interpreted loops. A
+practical consequence is that CPU-heavy logic in a FastAPI service should be moved to native
+libraries or to separate services.
+
+\textbf{RQ2: where the bottleneck moves.} We expected the database to be the bottleneck
+for both database endpoints. This held only for writes, and only for the two faster stacks.
+Primary-key reads are cheap enough that the API stays the bottleneck. In other words, \emph{the bottleneck moves to
+the database only if the framework is fast enough to get there}. By Little's law~\cite{little1961},
+with a fixed pool of 20 connections, throughput is bounded by the pool size divided by the time each
+query takes. Go and Spring Boot both reach this bound for writes, so beyond that point adding API capacity
+does not help; the database must scale instead. This agrees with the high-load experiment that
+motivated this paper~\cite{cododev1m}.
+
+\textbf{RQ3: operational cost.} Go's small memory footprint and sub-second startup suit
+autoscaling and serverless deployments, where instances start often and memory is billed.
+Spring Boot's 1.2~s startup and 150--300~MiB footprint are acceptable for long-running services
+but cost more at scale. Its run-to-run variance suggests the JVM needs warm-up before it is
+benchmarked or put under load. Virtual threads made Spring Boot competitive on database-bound
+work: it came within 12\% of Go on writes while keeping the familiar blocking style.
+
+\subsection{Threats to validity}
+All components share one physical machine. The load generator and the database therefore
+compete for memory bandwidth and caches, and Docker on macOS adds a virtualization layer. The absolute
+numbers are thus specific to this host, and the paper's conclusions rest on the
+\emph{relative} differences, which were stable across repetitions. The load generator is
+closed-loop, so latency under overload may be underestimated (coordinated
+omission~\cite{tene2015latency}). The endpoints are synthetic. Real services mix these kinds of work,
+and a different PostgreSQL configuration would shift the point where the database becomes the bottleneck.
+
+% ---------------------------------------------------------------------------
+\section{Conclusion}
+
+We compared Go, FastAPI and Spring Boot with identical implementations and resource limits
+across five kinds of work. Go was the fastest and the most resource-efficient everywhere, but how much
+that matters depends on the workload. Its lead was 3--4$\times$ for framework overhead, 41$\times$
+over Python for CPU-bound code, and only 1.1$\times$ over Spring Boot for database writes, where
+PostgreSQL became the shared limit. Teams should therefore choose by workload: an ecosystem
+advantage, such as Python for machine learning or Spring for enterprise integration, outweighs raw speed for
+I/O-bound services, but not for CPU-heavy ones. Future work includes running the load generator on a separate
+machine, adding a Rust baseline, comparing Spring's virtual threads with its classic thread pool, and testing
+free-threaded Python~\cite{pep703}.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

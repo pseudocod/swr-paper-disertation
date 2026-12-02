@@ -1,0 +1,4 @@
+api,startup_s,idle_mem,image_size_mb
+go-api,0.22,2.875MiB,4
+fastapi-api,0.6,90.17MiB,60
+spring-api,1.23,148.3MiB,128
